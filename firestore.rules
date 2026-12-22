@@ -1,0 +1,258 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'phone',
+          'phoneNormalized',
+          'province',
+          'city',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'email',
+          'phone',
+          'phoneNormalized',
+          'province',
+          'city',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 60
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+        && data.phoneNormalized is string && data.phoneNormalized.size() >= 9 && data.phoneNormalized.size() <= 15 && data.phoneNormalized.matches('^[0-9]+$')
+        && data.province is string && data.province.size() >= 2 && data.province.size() <= 40
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBlockedUser(data) {
+      return data.keys().hasAll(['key', 'name', 'phoneDisplay', 'blockedAt'])
+        && data.keys().hasOnly(['key', 'name', 'phoneDisplay', 'blockedAt'])
+        && data.key is string && data.key.size() >= 1 && data.key.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.phoneDisplay is string && data.phoneDisplay.size() >= 1 && data.phoneDisplay.size() <= 24
+        && data.blockedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'title',
+          'category',
+          'price',
+          'priceUnit',
+          'province',
+          'city',
+          'location',
+          'description',
+          'highlights',
+          'posterName',
+          'whatsapp',
+          'ownerId',
+          'ownerPhone',
+          'createdAt',
+          'createdAtMs'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'category',
+          'price',
+          'priceUnit',
+          'province',
+          'city',
+          'area',
+          'location',
+          'description',
+          'highlights',
+          'posterName',
+          'whatsapp',
+          'ownerId',
+          'ownerPhone',
+          'imageUrl',
+          'createdAt',
+          'createdAtMs'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 80
+        && data.category is string && data.category in ['Jobs', 'Services', 'Selling', 'Gigs']
+        && data.price is number && data.price > 0 && data.price <= 100000000
+        && data.priceUnit is string && data.priceUnit in ['fixed', '/month', '/day', '/hour', 'each']
+        && data.province is string && data.province.size() >= 2 && data.province.size() <= 40
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 40
+        && isOptionalBoundedString(data, 'area', 40)
+        && data.location is string && data.location.size() >= 3 && data.location.size() <= 90
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && data.highlights is list && data.highlights.size() <= 6 && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 120))
+        && data.posterName is string && data.posterName.size() >= 2 && data.posterName.size() <= 60
+        && data.whatsapp is string && data.whatsapp.size() >= 7 && data.whatsapp.size() <= 24
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerPhone is string && data.ownerPhone.size() >= 9 && data.ownerPhone.size() <= 15 && data.ownerPhone.matches('^[0-9]+$')
+        && isOptionalBoundedString(data, 'imageUrl', 350000)
+        && data.createdAt is timestamp
+        && data.createdAtMs is number && data.createdAtMs > 0;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'reporterId',
+          'postId',
+          'postTitle',
+          'posterName',
+          'reason',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId',
+          'postId',
+          'postTitle',
+          'posterName',
+          'reason',
+          'note',
+          'createdAt'
+        ])
+        && data.reporterId is string && data.reporterId == request.auth.uid && data.reporterId.size() <= 128 && data.reporterId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128
+        && data.postTitle is string && data.postTitle.size() >= 1 && data.postTitle.size() <= 80
+        && data.posterName is string && data.posterName.size() >= 1 && data.posterName.size() <= 60
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 100
+        && isOptionalBoundedString(data, 'note', 250)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private User Profiles (strictly owner-only, PII isolated, no list)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName',
+          'phone',
+          'phoneNormalized',
+          'province',
+          'city',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Personal Blocked Users Subcollection
+      match /blockedUsers/{blockedKey} {
+        allow get: if isValidId(userId) && isValidId(blockedKey) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(blockedKey)
+          && isOwner(userId)
+          && isValidBlockedUser(incoming())
+          && incoming().blockedAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(blockedKey) && isOwner(userId);
+      }
+    }
+
+    // Publicly Browsable Hustle Posts (verified users only to create/update, owner-only delete)
+    match /posts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if true;
+      allow create: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidPost(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(postId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid
+        && isValidPost(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'category',
+          'price',
+          'priceUnit',
+          'province',
+          'city',
+          'area',
+          'location',
+          'description',
+          'highlights',
+          'whatsapp',
+          'ownerPhone',
+          'imageUrl'
+        ]);
+      allow delete: if isValidId(postId)
+        && isSignedIn()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Scam Reports (owner-scoped reads and creates)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().reporterId == request.auth.uid;
+      allow list: if isSignedIn() && existing().reporterId == request.auth.uid;
+      allow create: if isValidId(reportId)
+        && isSignedIn()
+        && isValidReport(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isSignedIn() && existing().reporterId == request.auth.uid;
+    }
+  }
+}
